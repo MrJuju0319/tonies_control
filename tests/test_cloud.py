@@ -1,6 +1,6 @@
-import unittest
-from unittest.mock import patch,MagicMock
-from resources.cloud import command,collect,summary,identity
+import json, os, tempfile, time, unittest
+from unittest.mock import patch, MagicMock
+from resources.cloud import command, collect, summary, identity, find_tracks, load_catalog
 
 class CloudTest(unittest.TestCase):
     def test_reserved(self):
@@ -33,3 +33,19 @@ class CloudTest(unittest.TestCase):
         self.assertTrue(r['partial']);self.assertEqual(len(r['items']),2)
         self.assertFalse(r['items'][0]['values']['received'])
         m.return_value.publish.assert_not_called()
+
+    def test_tracks_indices(self):
+        catalog = [{'model': '10001477', 'language': 'fr-fr', 'tracks': ['A', '', 'C']}]
+        self.assertEqual(find_tracks(catalog, '10001477', 'Français'), ['A', '', 'C'])
+        self.assertIsNone(find_tracks(catalog, '99999999', 'Français'))
+
+    def test_catalog_keeps_cache_on_download_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, 'tonies-catalog.json')
+            with open(path, 'w', encoding='utf8') as handle:
+                json.dump([{'model': '1', 'language': 'fr-fr', 'tracks': ['x']}], handle)
+            with open(path + '.stamp', 'w') as handle:
+                handle.write('0')
+            with patch('resources.cloud.requests.get', side_effect=TimeoutError()):
+                data = load_catalog(folder)
+            self.assertEqual(data[0]['model'], '1')

@@ -10,6 +10,32 @@
       if (!event.repeat) event.target.click()
     }
   })
+  const sync = document.getElementById('bt_tcSync')
+  if (sync) sync.addEventListener('click', () => {
+    if (sync.dataset.busy === '1') return
+    sync.dataset.busy = '1'
+    const icon = sync.querySelector('i')
+    if (icon) icon.classList.add('fa-spin')
+    const done = () => { sync.dataset.busy = '0'; if (icon) icon.classList.remove('fa-spin') }
+    const notify = (message, level) => { if (window.jeedomUtils && jeedomUtils.showAlert) jeedomUtils.showAlert({message, level}) }
+    $.ajax({
+      type: 'POST',
+      url: 'plugins/tonies_control/core/ajax/tonies_control.ajax.php',
+      data: {action: 'sync'},
+      dataType: 'json',
+      success: data => {
+        done()
+        if (data.state !== 'ok') { notify(data.result || 'Synchronisation impossible', 'danger'); return }
+        notify('Synchronisation terminée : ' + ((data.result && data.result.count) || 0) + ' équipements', 'success')
+        setTimeout(() => location.reload(), 700)
+      },
+      error: xhr => {
+        done()
+        const message = (xhr.responseJSON && (xhr.responseJSON.result || xhr.responseJSON.message)) || xhr.statusText || 'Synchronisation impossible'
+        notify(message, 'danger')
+      }
+    })
+  })
 })()
 
 function printEqLogic(data) {
