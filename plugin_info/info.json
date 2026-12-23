@@ -1,0 +1,22 @@
+{
+  "id": "tonies_control",
+  "name": "Tonies Control",
+  "description": "Toniebox 2 et Tonies Créatifs via le cloud Tonies. Intégration indépendante.",
+  "author": "MrJuju0319",
+  "require": "4.4",
+  "category": "multimedia",
+  "license": "AGPL",
+  "hasDependency": false,
+  "hasOwnDeamon": false,
+  "language": [
+    "fr_FR"
+  ],
+  "compatibility": [
+    "smart",
+    "rpi",
+    "docker",
+    "diy",
+    "atlas",
+    "luna"
+  ]
+}
