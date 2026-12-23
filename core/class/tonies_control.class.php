@@ -55,14 +55,52 @@ class tonies_control extends eqLogic {
         if ($out['partial']) log::add(__CLASS__,'warning','Collecte incomplète : certaines valeurs restent anciennes.');
         return $count;
     }
+    // Une liste Jeedom unique : chaque action suit son état, même si le pilotage est activé plus tard.
+    private const BOX_ORDER = [
+            'onlineState','tonieRef','figure','paused','do_start',
+            'do_pause','chapter','chapterDuration','ended','blocked',
+            'downloading','hardwarePercentage','level','do_level','maxVolume',
+            'maxHeadphoneVolume','bedtimeMaxVolume','timer','do_timer','do_cancel',
+            'do_sleep','percent','status','lightringBrightness','skippingEnabled',
+            'scrubbingEnabled','offlineMode','settingsApplied','firmwareVersion','received',
+            'lastLive','collected'
+        ];
+    private const CREATIVE_ORDER = [
+            'chaptersPresent','secondsPresent','secondsRemaining','live','transcoding',
+            'collected'
+        ];
+
     private function ensureCommands($allow) {
         $box=$this->getConfiguration('kind')==='box';
         $fields=($box?self::BOX:self::FIG)+['collected'=>'Dernière collecte'];
         if ($allow && $box) foreach (self::ACTIONS as $key=>$name) $fields['do_'.$key]=$name;
-        foreach ($fields as $key=>$spec) {
-            if (is_object($this->getCmd(null,$key))) continue;
+        $order = array_flip($box ? self::BOX_ORDER : self::CREATIVE_ORDER);
+        $existing = [];
+        $previous = [];
+        $unranked = true;
+        foreach ($this->getCmd() as $cmd) {
+            $key = $cmd->getLogicalId();
+            $existing[$key] = $cmd;
+            $previous[] = $key;
+            if ((int)$cmd->getOrder() !== 0) $unranked = false;
+        }
+        $missing = array_diff_key($fields, $existing);
+        if (!$unranked && !$missing) return;
+
+        // Ne pas écraser un tri manuel. Jeedom renumérote les lignes à la sauvegarde.
+        $standard = $unranked || $previous === array_keys(array_intersect_key($order, $existing));
+        $last = 0;
+        foreach ($existing as $key=>$cmd) {
+            $last = max($last, (int)$cmd->getOrder());
+            if ($standard && isset($order[$key]) && (int)$cmd->getOrder() !== $order[$key]+1) {
+                $cmd->setOrder($order[$key]+1);
+                $cmd->save();
+            }
+        }
+        foreach ($missing as $key=>$spec) {
             $parts=explode('|',$spec);$u=$parts[1]??null;
             $cmd=new tonies_controlCmd();$cmd->setEqLogic_id($this->getId());$cmd->setLogicalId($key);$cmd->setName($parts[0]);
+            $cmd->setOrder($standard && isset($order[$key]) ? $order[$key]+1 : ++$last);
             $act=strpos($key,'do_')===0;
             $cmd->setType($act?'action':'info');$cmd->setSubType($act?'other':($u===null?'string':($u==='b'?'binary':'numeric')));
             if ($u && $u!=='b') $cmd->setUnite($u);
