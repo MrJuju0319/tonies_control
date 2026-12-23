@@ -42,7 +42,7 @@ class tonies_control extends eqLogic {
             if (!is_string($uid) || !preg_match('/^[0-9A-F]{16}$/D',strtoupper($uid)) || !is_string($title) || !preg_match('//u',$title)) continue;
             $title=trim(preg_replace('/\s+/u',' ',$title));
             if ($title==='' || preg_match('/[\x00-\x1F\x7F<>]/u',$title)) continue;
-            if (function_exists('mb_strlen') && mb_strlen($title,'UTF-8')>120) continue;
+            if (function_exists('mb_strlen') && mb_strlen($title,'UTF-8')>120) $title=mb_substr($title,0,119,'UTF-8').'…';
             $titles[strtoupper($uid)]=$title;
         }
         return $titles?:null;
