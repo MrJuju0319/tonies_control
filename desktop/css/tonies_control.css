@@ -1,0 +1,31 @@
+#tcAdmin .input-group { margin: 8px 0 16px; }
+#tcAdmin .tcTools { display: flex; flex-wrap: wrap; gap: 4px; }
+#tcAdmin #tcReadings { display: grid; grid-template-columns: auto 1fr; gap: 8px 12px; margin: 16px 0; }
+#tcAdmin #tcReadings dd { text-align: right; overflow-wrap: anywhere; margin: 0; }
+#tcAdmin #table_cmd td { vertical-align: middle; }
+#tcAdmin #table_cmd td:last-child { white-space: nowrap; }
+#tcAdmin #table_cmd label { margin: 0 8px 0 0; white-space: nowrap; font-weight: normal; }
+#tcAdmin #table_cmd input[data-l1key="name"] { min-width: 165px; }
+#tcAdmin .cmdTableState { overflow-wrap: anywhere; }
+#tcAdmin [role="button"]:focus-visible { outline: 2px solid currentColor; }
+@media (max-width: 991px), (pointer: coarse) {
+  #tcAdmin .tcTools { float: none !important; margin-bottom: 8px; }
+  #tcAdmin .btn, #tcAdmin .nav-tabs a, #tcAdmin .form-control, #tcConfig .form-control,
+  #tcAdmin .checkbox-inline, #tcConfig .checkbox-inline, #tcAdmin #table_cmd label {
+    min-height: 44px !important; min-width: 44px; }
+  #tcAdmin #table_cmd label { display: inline-flex; align-items: center; gap: 5px; }
+  #tcAdmin .checkbox-inline, #tcConfig .checkbox-inline { margin-left: 0; margin-right: 10px; }
+  #tcAdmin .nav-tabs a { padding-inline: 8px !important; }
+}
+@media (max-width: 767px) {
+  #tcAdmin .nav-tabs > li > a { white-space: nowrap; width: auto !important; }
+  #tcAdmin #table_cmd tr.cmd, #tcAdmin #table_cmd tr.cmd td { height: auto !important; max-height: none !important; }
+  #tcAdmin #table_cmd, #tcAdmin #table_cmd tbody { display: block; width: 100%; }
+  #tcAdmin #table_cmd thead { display: none; }
+  #tcAdmin #table_cmd tr.cmd { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 6px; border-bottom: 1px solid currentColor; }
+  #tcAdmin #table_cmd tr.cmd td { display: block; border: 0 !important; white-space: normal; }
+  #tcAdmin #table_cmd td:nth-child(2) { grid-row: 2; grid-column: 1 / -1; }
+  #tcAdmin #table_cmd td:nth-child(4) { grid-row: 4; grid-column: 1 / -1; }
+  #tcAdmin #table_cmd td:nth-child(5) { grid-row: 3; grid-column: 1; }
+  #tcAdmin #table_cmd td:last-child { grid-row: 3; grid-column: 2; text-align: right; }
+}
