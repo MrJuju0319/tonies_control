@@ -5,7 +5,7 @@ class tonies_control extends eqLogic {
     const MODES = ['cloud'=>'Cloud Tonies','local'=>'Local natif','teddycloud'=>'TeddyCloud'];
     const BOX = [
         'onlineState'=>'Connexion','percent'=>'Batterie|%','status'=>'Charge','hardwarePercentage'=>'Volume|%',
-        'level'=>'Niveau|','tonieRef'=>'Référence présente|b','figure'=>'ID figurine','chapter'=>'Chapitre (base 0)|',
+        'level'=>'Niveau|','tonieRef'=>'Référence présente|b','figure'=>'ID figurine','figureTitle'=>'Titre de la figurine','chapter'=>'Chapitre (base 0)|',
         'chapterDuration'=>'Durée chapitre|s','paused'=>'Pause|b','ended'=>'Terminé|b','blocked'=>'Bloqué|b',
         'downloading'=>'Téléchargement|b','timer'=>'Minuterie','firmwareVersion'=>'Firmware',
         'maxVolume'=>'Plafond volume|','maxHeadphoneVolume'=>'Plafond casque|','bedtimeMaxVolume'=>'Plafond nuit|',
@@ -14,6 +14,52 @@ class tonies_control extends eqLogic {
     const FIG = ['chaptersPresent'=>'Chapitres|','secondsPresent'=>'Durée|s','secondsRemaining'=>'Temps libre|s','live'=>'Mode Live|b','transcoding'=>'Conversion|b'];
     const ACTIONS = ['start'=>'Reprendre','pause'=>'Pause lecture','level'=>'Volume 0 à 13','timer'=>'Minuterie en minutes','cancel'=>'Annuler minuterie','sleep'=>'Mettre en veille'];
     private static function cfg($key,$default='') {return config::byKey($key,__CLASS__,$default);}
+    const TITLES_URL = 'https://raw.githubusercontent.com/MrJuju0319/tonies_control/beta/data/figures.json';
+    const TITLES_TTL = 86400;
+    // L'annuaire vient de notre dépôt public. Le cache local garde la dernière version valide.
+    public static function refreshTitles($force=false) {
+        $dir=jeedom::getTmpFolder(__CLASS__);
+        $cache=$dir.'/figures.json';
+        $stamp=$dir.'/figures.stamp';
+        if (!$force && is_file($stamp) && time()-filemtime($stamp)<self::TITLES_TTL) return is_file($cache);
+        @touch($stamp);
+        $ctx=stream_context_create(['http'=>['timeout'=>8,'follow_location'=>1,'max_redirects'=>2,'user_agent'=>'tonies_control','ignore_errors'=>false],'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]);
+        $in=@fopen(self::TITLES_URL,'rb',false,$ctx);
+        if (!$in) { log::add(__CLASS__,'warning','Annuaire des titres indisponible : dernière version locale conservée.'); return is_file($cache); }
+        $raw=stream_get_contents($in,1048577);
+        fclose($in);
+        $titles=is_string($raw)&&strlen($raw)<=1048576?self::parseTitles($raw):null;
+        if (!$titles) { log::add(__CLASS__,'warning','Annuaire des titres invalide : dernière version locale conservée.'); return is_file($cache); }
+        $tmp=$cache.'.tmp';
+        if (file_put_contents($tmp,$raw,LOCK_EX)!==strlen($raw) || !rename($tmp,$cache)) { @unlink($tmp); log::add(__CLASS__,'warning','Impossible d’enregistrer l’annuaire des titres.'); }
+        return is_file($cache);
+    }
+    public static function parseTitles($raw) {
+        $data=json_decode($raw,true);
+        if (!is_array($data) || count($data)>50000) return null;
+        $titles=[];
+        foreach ($data as $uid=>$title) {
+            if (!is_string($uid) || !preg_match('/^[0-9A-F]{16}$/D',strtoupper($uid)) || !is_string($title) || !preg_match('//u',$title)) continue;
+            $title=trim(preg_replace('/\s+/u',' ',$title));
+            if ($title==='' || preg_match('/[\x00-\x1F\x7F<>]/u',$title)) continue;
+            if (function_exists('mb_strlen') && mb_strlen($title,'UTF-8')>120) continue;
+            $titles[strtoupper($uid)]=$title;
+        }
+        return $titles?:null;
+    }
+    public static function loadTitles() {
+        $cache=jeedom::getTmpFolder(__CLASS__).'/figures.json';
+        if (!is_file($cache) || filesize($cache)>1048576) return [];
+        $raw=@file_get_contents($cache);
+        return is_string($raw)?(self::parseTitles($raw)?:[]):[];
+    }
+    public static function titleFor($uid,$titles) {
+        $uid=strtoupper((string)$uid);
+        if (!preg_match('/^[0-9A-F]{16}$/D',$uid) || !is_array($titles)) return null;
+        if (isset($titles[$uid])) return $titles[$uid];
+        $reversed=strtoupper(bin2hex(strrev(hex2bin($uid))));
+        return $titles[$reversed]??null;
+    }
     public static function cron5() {
         if (self::cfg('email')!=='' && self::cfg('password')!=='') self::sync();
     }
@@ -34,6 +80,8 @@ class tonies_control extends eqLogic {
         if (proc_close($p)!==0 || !is_array($out)) throw new Exception('Échec cloud : vérifier compte, accès Internet et dépendances Python.');
         if ($action!==null) return !empty($out['sent']);
         if (self::cfg('email')!==$cfg['email'] || self::cfg('mode','cloud')!==$mode) throw new Exception('Configuration modifiée');
+        self::refreshTitles();
+        $titles=self::loadTitles();
         $count=0;
         foreach ($out['items'] as $item) {
             $id=$item['id'];$kind=$item['type'];
@@ -50,6 +98,12 @@ class tonies_control extends eqLogic {
                 if (!is_scalar($v) || (is_string($v) && !preg_match('/^[a-zA-Z0-9 .:_—-]{1,80}$/uD',$v))) continue;
                 $dev->checkAndUpdateCmd($key,is_bool($v)?intval($v):$v);
             }
+            if ($kind==='box') {
+                $figure=$item['values']['figure']??null;
+                $title=is_string($figure)?self::titleFor($figure,$titles):null;
+                if ($title===null) $title=is_string($figure)&&$figure!=='—'?'Inconnue':'';
+                $dev->checkAndUpdateCmd('figureTitle',$title);
+            }
             $dev->checkAndUpdateCmd('collected',date('Y-m-d H:i:s'));$count++;
         }
         if ($out['partial']) log::add(__CLASS__,'warning','Collecte incomplète : certaines valeurs restent anciennes.');
@@ -57,7 +111,7 @@ class tonies_control extends eqLogic {
     }
     // Une liste Jeedom unique : chaque action suit son état, même si le pilotage est activé plus tard.
     private const BOX_ORDER = [
-            'onlineState','tonieRef','figure','paused','do_start',
+            'onlineState','tonieRef','figure','figureTitle','paused','do_start',
             'do_pause','chapter','chapterDuration','ended','blocked',
             'downloading','hardwarePercentage','level','do_level','maxVolume',
             'maxHeadphoneVolume','bedtimeMaxVolume','timer','do_timer','do_cancel',
@@ -107,7 +161,7 @@ class tonies_control extends eqLogic {
             if (in_array($key,['do_level','do_timer'])) {
                 $cmd->setSubType('slider');$cmd->setConfiguration('minValue',$key==='do_level'?0:1);$cmd->setConfiguration('maxValue',$key==='do_level'?13:120);
             }
-            $cmd->setIsVisible((int)in_array($key,['percent','onlineState','hardwarePercentage','status','collected','chaptersPresent','secondsRemaining','received']));$cmd->save();
+            $cmd->setIsVisible((int)in_array($key,['percent','onlineState','hardwarePercentage','status','figureTitle','collected','chaptersPresent','secondsRemaining','received']));$cmd->save();
         }
     }
 }

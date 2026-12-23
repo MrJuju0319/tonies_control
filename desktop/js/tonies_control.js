@@ -19,7 +19,7 @@ function printEqLogic(data) {
   if (card) document.getElementById('img_device').src = card.src
   const box = data.configuration?.kind === 'box'
   const labels = box ? {
-    onlineState: '{{Connexion}}', percent: '{{Batterie}}', hardwarePercentage: '{{Volume}}',
+    onlineState: '{{Connexion}}', figureTitle: '{{Histoire}}', percent: '{{Batterie}}', hardwarePercentage: '{{Volume}}',
     firmwareVersion: '{{Micrologiciel}}', received: '{{Réception MQTT}}'
   } : { chaptersPresent: '{{Chapitres}}', secondsPresent: '{{Durée}}', secondsRemaining: '{{Temps libre}}' }
   labels.collected = '{{Dernière collecte}}'
