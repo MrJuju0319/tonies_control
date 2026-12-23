@@ -140,7 +140,16 @@ class tonies_control extends eqLogic {
         $allow=(string)self::cfg('allow','0')==='1';
         if ($action!==null && (!$allow || !isset(self::ACTIONS[$action]) || !($eq instanceof self) || !$eq->getIsEnable() || $eq->getConfiguration('kind')!=='box')) throw new Exception('Pilotage désactivé');
         $lock=fopen(jeedom::getTmpFolder(__CLASS__).'/sync.lock','c');
-        if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) throw new Exception('Synchronisation en cours');
+        if (!$lock) throw new Exception('Synchronisation en cours');
+        if ($action!==null) {
+            $deadline=microtime(true)+8;
+            while (!flock($lock,LOCK_EX|LOCK_NB)) {
+                if (microtime(true)>=$deadline) throw new Exception('Synchronisation en cours, réessaie dans un instant');
+                usleep(150000);
+            }
+        } elseif (!flock($lock,LOCK_EX|LOCK_NB)) {
+            throw new Exception('Synchronisation en cours');
+        }
         $cfg=['mode'=>$mode,'email'=>self::cfg('email'),'password'=>self::cfg('password'),'allow'=>$allow,'target'=>$eq?$eq->getLogicalId():null,'action'=>$action,'value'=>$value];
         if (!$cfg['email'] || $cfg['password']==='') throw new Exception('Renseigne ton compte Tonies.');
         $p=proc_open(['/usr/bin/timeout','-k','3','45','/usr/bin/python3',__DIR__.'/../../resources/cloud.py'],[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','a']],$pipes);
@@ -148,7 +157,24 @@ class tonies_control extends eqLogic {
         fwrite($pipes[0],json_encode($cfg));fclose($pipes[0]);
         $out=json_decode(stream_get_contents($pipes[1]),true);fclose($pipes[1]);
         if (proc_close($p)!==0 || !is_array($out)) throw new Exception('Échec cloud : vérifier compte, accès Internet et dépendances Python.');
-        if ($action!==null) return !empty($out['sent']);
+        if ($action!==null) {
+            $sent=!empty($out['sent']);
+            if ($sent && isset($out['values']) && is_array($out['values'])) {
+                $allowed=['onlineState','percent','status','figure','paused','ended','chapter','chapterDuration','downloading','blocked','level','hardwarePercentage','timer','lastLive'];
+                foreach ($out['values'] as $key=>$v) {
+                    if (!in_array($key,$allowed,true) || !is_scalar($v) || (is_string($v) && !preg_match('/^[a-zA-Z0-9 .:_—-]{1,80}$/uD',$v))) continue;
+                    if (is_object($eq->getCmd('info',$key))) $eq->checkAndUpdateCmd($key,is_bool($v)?intval($v):$v);
+                }
+                if (isset($out['values']['onlineState']) && isset($out['values']['percent'])) $eq->checkAndUpdateCmd('received',1);
+                if (array_key_exists('figure',$out['values']) && ($titleCmd=$eq->getCmd('info','figureTitle'))) {
+                    $title=self::titleFor($out['values']['figure'],self::loadTitles());
+                    if ($title===null) $title=is_string($out['values']['figure'])&&$out['values']['figure']!=='—'?'Inconnue':'';
+                    $eq->checkAndUpdateCmd('figureTitle',$title);
+                }
+                $eq->checkAndUpdateCmd('collected',date('Y-m-d H:i:s'));
+            }
+            return $sent;
+        }
         if (self::cfg('email')!==$cfg['email'] || self::cfg('mode','cloud')!==$mode) throw new Exception('Configuration modifiée');
         self::refreshTitles();
         $titles=self::loadTitles();

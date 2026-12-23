@@ -86,8 +86,11 @@
       try {
         let finished = false
         const once = () => { if (!finished) { finished = true; done() } }
-        setTimeout(once, 8000)
-        jeedom.cmd.execute({id, value, success: once, error: once})
+        setTimeout(once, 55000)
+        jeedom.cmd.execute({id, value, success: once, error: err => {
+          once()
+          if (window.jeedomUtils?.showAlert) jeedomUtils.showAlert({message: 'Commande non envoyée : ' + (err?.message || 'réessayer'), level: 'danger'})
+        }})
       } catch (error) {
         done()
         throw error

@@ -100,12 +100,16 @@ def collect(cfg):
             if not c.is_connected():pump(1)
             if not c.is_connected():raise ConnectionError()
             if action:
+                target=next(iter(devices))
                 kind,payload=command(action,cfg.get('value'))
-                topic='external/toniebox/'+next(iter(devices))+'/app-control/'+kind
+                c.subscribe([('external/toniebox/'+target+'/'+k,1) for k in TOPICS])
+                pump(0.2)
+                topic='external/toniebox/'+target+'/app-control/'+kind
                 info=c.publish(topic,json.dumps(payload),qos=1,retain=False)
                 pump(2)
                 if not info.is_published():raise ConnectionError()
-                return {'sent':True}
+                # Renvoyer l'état capté après la commande pour mettre à jour la carte sans attendre le cron5.
+                return {'sent':True,'values':devices[target]['values']}
             c.subscribe([('external/toniebox/'+m+'/'+k,1) for m in devices for k in TOPICS])
             pump(4)
             for item in devices.values():

@@ -25,11 +25,11 @@
   if (document.getElementById('tc-widget-js')) return
   const css = document.createElement('link')
   css.rel = 'stylesheet'
-  css.href = 'plugins/tonies_control/desktop/css/widget.css?v=#tc_assets_version#'
+  css.href = 'core/php/getResource.php?file=plugins/tonies_control/desktop/css/widget.css&md5=#tc_assets_version#'
   document.head.append(css)
   const js = document.createElement('script')
   js.id = 'tc-widget-js'
-  js.src = 'plugins/tonies_control/desktop/js/widget.js?v=#tc_assets_version#'
+  js.src = 'core/php/getResource.php?file=plugins/tonies_control/desktop/js/widget.js&md5=#tc_assets_version#'
   js.onerror = () => js.remove()
   document.head.append(js)
 })()
