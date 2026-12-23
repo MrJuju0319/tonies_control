@@ -1,0 +1,36 @@
+<div class="eqLogic eqLogic-widget tc-card tc-conn-#tc_online_state# allowResize allowReorderCmd #class#" data-eqLogic_id="#id#" data-eqLogic_uid="#uid#" data-version="#version#" data-eqType="tonies_control" style="width:#width#;height:#height#;#style#" data-tc="#tc_data#">
+  <div class="tc-body">
+    <a class="tc-name" href="#eqLink#">#tc_name#</a>
+    <div class="tc-row">
+      <span class="tc-link" data-state="#tc_online_state#">#tc_online_label#</span>
+      <span class="tc-power #tc_batt_class#" style="--charge:#tc_charge#%" title="Batterie"><i class="fas fa-bolt" title="En charge" aria-label="En charge" #tc_bolt_hidden#></i><span>#tc_percent#</span><b aria-hidden="true"></b></span>
+    </div>
+    <div class="tc-story" aria-live="polite">
+      <div class="tc-label">#tc_label#</div>
+      <div class="tc-title">#tc_title#</div>
+      <div class="tc-state">#tc_details#</div>
+    </div>
+    <div class="tc-controls">
+      <button type="button" class="tc-play" hidden><i aria-hidden="true"></i></button>
+      <input type="range" min="0" max="13" step="1" aria-label="Volume sur 13" title="Volume" disabled>
+      <span class="tc-level" aria-label="Volume">#tc_level#</span>
+      <button type="button" class="tc-sleep" title="Mettre en veille" aria-label="Mettre en veille" hidden><i class="fas fa-moon" aria-hidden="true"></i></button>
+    </div>
+    <div class="tc-time" title="#tc_time_title#">#tc_time#</div>
+  </div>
+</div>
+<script>
+(() => {
+  if (window.toniesControlInit) return window.toniesControlInit()
+  if (document.getElementById('tc-widget-js')) return
+  const css = document.createElement('link')
+  css.rel = 'stylesheet'
+  css.href = 'plugins/tonies_control/desktop/css/widget.css?v=#tc_assets_version#'
+  document.head.append(css)
+  const js = document.createElement('script')
+  js.id = 'tc-widget-js'
+  js.src = 'plugins/tonies_control/desktop/js/widget.js?v=#tc_assets_version#'
+  js.onerror = () => js.remove()
+  document.head.append(js)
+})()
+</script>

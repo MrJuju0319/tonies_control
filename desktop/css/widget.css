@@ -1,0 +1,126 @@
+.eqLogic-widget.tc-card {
+  --amber: #f59e0b;
+  box-sizing: border-box;
+  background: #18181b !important;
+  color: #fafafa !important;
+  border: 1px solid #3f3f46 !important;
+  border-radius: 12px !important;
+  min-height: 256px;
+  font: 14px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color-scheme: dark;
+}
+.tc-card [hidden] { display: none !important; }
+.tc-card .tc-body {
+  box-sizing: border-box;
+  height: 100%;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  container-type: inline-size;
+}
+.tc-card .tc-body > * { flex-shrink: 0; }
+.tc-card .tc-name {
+  font-weight: 650;
+  color: #fafafa !important;
+  text-decoration: none !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-card .tc-row, .tc-card .tc-controls, .tc-card .tc-power {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.tc-card .tc-row {
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #d4d4d8;
+}
+.tc-card .tc-link::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+.tc-card .tc-link[data-state=online]::before { background: #4ade80; }
+.tc-card .tc-link[data-state=offline]::before { background: #a1a1aa; }
+.tc-card .tc-link[data-state=stale]::before { background: var(--amber); }
+.tc-card .tc-power { white-space: nowrap; }
+.tc-card .tc-power.is-low b, .tc-card .tc-power.is-low span { color: var(--amber); }
+.tc-card .tc-power.is-critical b, .tc-card .tc-power.is-critical span { color: #f87171; }
+.tc-card .tc-power b {
+  width: 20px;
+  padding: 1px;
+  border: 1px solid #a1a1aa;
+  border-radius: 3px;
+}
+.tc-card .tc-power b::before {
+  content: "";
+  display: block;
+  width: var(--charge);
+  height: 6px;
+  background: currentColor;
+}
+.tc-card .tc-story { flex-grow: 1; margin: 15px 0 12px; }
+.tc-card .tc-label, .tc-card .tc-power i { color: var(--amber) !important; }
+.tc-card .tc-label { font-size: 10px; font-weight: 700; letter-spacing: .14em; }
+.tc-card .tc-title {
+  margin: 4px 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: clamp(19px, 7cqi, 26px);
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.16;
+}
+.tc-card .tc-state { color: #d4d4d8; font-size: 12px; }
+.tc-card .tc-controls {
+  padding-top: 9px;
+  border-top: 1px solid #3f3f46;
+}
+.tc-card .tc-controls[aria-busy=true] { opacity: .7; cursor: progress; }
+.tc-card .tc-controls button {
+  flex: 0 0 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none !important;
+  border-radius: 50% !important;
+  background: #27272a !important;
+  color: #fafafa !important;
+  cursor: pointer;
+}
+.tc-card button.tc-play { background: var(--amber) !important; color: #18181b !important; }
+.tc-card .tc-controls button i { color: inherit !important; }
+.tc-card .tc-controls button:disabled { opacity: .55; cursor: default; }
+.tc-card .tc-controls button.tc-play:disabled { background: #27272a !important; color: #a1a1aa !important; }
+.tc-card .tc-controls input[type=range] {
+  flex: 1;
+  width: 0;
+  min-width: 44px;
+  height: 44px !important;
+  margin: 0;
+  padding: 0 !important;
+  background: transparent !important;
+  accent-color: var(--amber);
+  appearance: auto;
+}
+.tc-card .tc-level { min-width: 4.5ch; text-align: center; color: #d4d4d8; font-size: 12px; }
+.tc-card :focus-visible { outline: 2px solid var(--amber) !important; outline-offset: 2px; }
+.tc-card.tc-conn-offline .tc-title, .tc-card.tc-conn-stale .tc-title, .tc-card.tc-conn-unknown .tc-title { color: #a1a1aa; }
+.tc-card.tc-conn-offline .tc-label, .tc-card.tc-conn-stale .tc-label, .tc-card.tc-conn-unknown .tc-label { color: #a1a1aa !important; }
+.tc-card .tc-time { margin-top: 7px; color: #a1a1aa; font-size: 11px; }
+@media (max-width: 480px) {
+  .eqLogic-widget.tc-card { width: 100% !important; }
+}

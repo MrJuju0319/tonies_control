@@ -1,6 +1,76 @@
 <?php
 require_once __DIR__.'/../../../../core/php/core.inc.php';
 class tonies_control extends eqLogic {
+    public function toHtml($_version = 'dashboard') {
+        $version = jeedom::versionAlias($_version);
+        if ($this->getConfiguration('kind') !== 'box' || !in_array($version, ['dashboard', 'mobile'], true)) {
+            return parent::toHtml($_version);
+        }
+        $template = getTemplate('core', 'dashboard', 'eqLogic', __CLASS__);
+        if (!$template) return parent::toHtml($_version);
+        $replace = $this->preToHtml($_version);
+        if (!is_array($replace)) return $replace;
+
+        $card = ['name'=>$this->getName(), 'ids'=>[], 'values'=>[]];
+        $infos = ['onlineState','received','percent','status','figure','figureTitle','paused','ended','chapter','level','timer','collected'];
+        $actions = (string)self::cfg('allow','0') === '1' ? ['do_start','do_pause','do_level','do_sleep'] : [];
+        foreach ($this->getCmd() as $cmd) {
+            $key = $cmd->getLogicalId();
+            if ($cmd->getType() === 'info' && in_array($key, $infos, true)) {
+                $card['values'][$key] = $cmd->execCmd();
+            } elseif ($cmd->getType() !== 'action' || !in_array($key, $actions, true)) {
+                continue;
+            }
+            $card['ids'][$key] = (int)$cmd->getId();
+        }
+        $esc = static fn($value) => htmlspecialchars((string)$value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $v = static fn($key) => is_scalar($card['values'][$key] ?? null) ? (string)$card['values'][$key] : '';
+        $yes = static fn($value) => in_array(strtolower(trim($value)), ['1','true','on'], true);
+        $onlineState = strtolower(trim($v('onlineState')));
+        $received = strtolower(trim($v('received')));
+        $stale = array_key_exists('received', $card['values']) && in_array($received, ['0','false','off'], true);
+        $online = !$stale && in_array($onlineState, ['connected','online'], true);
+        $offline = !$stale && in_array($onlineState, ['offline','disconnected'], true);
+        $connection = $online ? 'online' : ($stale ? 'stale' : ($offline ? 'offline' : 'unknown'));
+        $connectionLabel = $online ? 'En ligne' : ($stale ? 'Données indisponibles' : ($offline ? 'Hors ligne' : 'Connexion inconnue'));
+        $present = trim($v('figure')) !== '' && trim($v('figure')) !== '—';
+        $story = trim($v('figureTitle'));
+        $title = !$present ? 'Aucune figurine' : (($story !== '' && $story !== 'Inconnue') ? $story : 'Figurine inconnue');
+        $paused = $yes($v('paused'));
+        $ended = $yes($v('ended'));
+        $resume = $ended || $paused;
+        $active = $online && $present && !$resume && in_array(strtolower(trim($v('paused'))), ['0','false','off'], true);
+        $details = [($stale || !$online)
+            ? ($present ? 'Dernière lecture connue' : ($stale ? 'En attente de données' : 'En attente de connexion'))
+            : (!$present ? 'Pose une figurine sur la Toniebox'
+            : ($ended ? 'Terminée' : ($paused ? 'En pause' : ($active ? 'Lecture' : 'État inconnu'))))];
+        if ($online && $present && preg_match('/^\d+$/D', $v('chapter'))) $details[] = 'Chapitre '.((int)$v('chapter')+1);
+        if ($online && $yes($v('timer'))) $details[] = 'Minuterie active';
+        $percent = preg_match('/^\d+$/D', $v('percent')) ? max(0, min(100, (int)$v('percent'))) : null;
+        $level = preg_match('/^\d+$/D', $v('level')) ? max(0, min(13, (int)$v('level'))) : null;
+        $stamp = preg_match('/^\d{4}-\d{2}-\d{2}[ T](\d{2}:\d{2})/', $v('collected'), $match) ? $match[1] : '';
+        $dir = __DIR__.'/../../desktop/';
+        $version = (string)max((int)@filemtime($dir.'css/widget.css'), (int)@filemtime($dir.'js/widget.js'));
+        $replace += [
+            '#tc_data#' => rawurlencode(json_encode($card, JSON_INVALID_UTF8_SUBSTITUTE)),
+            '#tc_assets_version#' => $version,
+            '#tc_name#' => $esc($this->getName()),
+            '#tc_online_state#' => $connection,
+            '#tc_online_label#' => $connectionLabel,
+            '#tc_percent#' => ($percent === null) ? '—' : $percent.' %',
+            '#tc_charge#' => (string)($percent ?? 0),
+            '#tc_bolt_hidden#' => $v('status') === 'charging' ? '' : 'hidden',
+            '#tc_label#' => $stale ? 'DONNÉES INDISPONIBLES' : ($online ? ($active ? 'EN COURS' : 'À L’ARRÊT') : 'HORS LIGNE'),
+            '#tc_title#' => $esc($title),
+            '#tc_details#' => $esc(trim(implode(' · ', $details), ' ·')),
+            '#tc_level#' => $level === null ? '—' : $level.'/13',
+            '#tc_time#' => ($stamp === '') ? '' : (($stale ? 'Dernière tentative ' : 'Mis à jour ').$stamp),
+            '#tc_time_title#' => $esc($v('collected')),
+            '#tc_batt_class#' => $percent !== null && $percent <= 10 ? 'is-critical' : ($percent !== null && $percent <= 20 ? 'is-low' : ''),
+        ];
+        return template_replace($replace, $template);
+    }
+
     public static $_encryptConfigKey = ['email','password'];
     const MODES = ['cloud'=>'Cloud Tonies','local'=>'Local natif','teddycloud'=>'TeddyCloud'];
     const BOX = [
@@ -99,10 +169,18 @@ class tonies_control extends eqLogic {
                 $dev->checkAndUpdateCmd($key,is_bool($v)?intval($v):$v);
             }
             if ($kind==='box') {
-                $figure=$item['values']['figure']??null;
-                $title=is_string($figure)?self::titleFor($figure,$titles):null;
-                if ($title===null) $title=is_string($figure)&&$figure!=='—'?'Inconnue':'';
-                $dev->checkAndUpdateCmd('figureTitle',$title);
+                if (array_key_exists('figure',$item['values'])) {
+                    $figure=$item['values']['figure'];
+                    $title=is_string($figure)?self::titleFor($figure,$titles):null;
+                    if ($title===null) $title=is_string($figure)&&$figure!=='—'?'Inconnue':'';
+                    $dev->checkAndUpdateCmd('figureTitle',$title);
+                } else {
+                    // Enceinte hors ligne : pas de nouveau figure dans le flux, mais le titre peut avoir été mis à jour.
+                    $figureCmd=$dev->getCmd('info','figure');
+                    $figure=$figureCmd?$figureCmd->execCmd():null;
+                    $title=is_string($figure)&&$figure!=='—'?self::titleFor($figure,$titles):null;
+                    if ($title!==null) $dev->checkAndUpdateCmd('figureTitle',$title);
+                }
             }
             $dev->checkAndUpdateCmd('collected',date('Y-m-d H:i:s'));$count++;
         }
