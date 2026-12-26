@@ -5,6 +5,22 @@ require_once __DIR__.'/toniesState.trait.php';
 
 class tonies_control extends eqLogic {
     use toniesDaemon, toniesState;
+    private const WIDGET_INFOS = ['onlineState','received','percent','status','figure','figureTitle','figureImage','figureCover','chapterTitle','figureTracks','paused','ended','chapter','chapterDuration','chapterUntilMs','level','hardwarePercentage','timer','collected'];
+
+    public static function widgetStates($ids) {
+        $states = [];
+        foreach (array_unique(array_slice($ids,0,50)) as $id) {
+            if (!ctype_digit((string)$id)) continue;
+            $eq = self::byId((int)$id);
+            if (!($eq instanceof self) || $eq->getEqType_name() !== __CLASS__ || !$eq->getIsEnable()
+                || !$eq->hasRight('r') || $eq->getConfiguration('kind') !== 'box') continue;
+            foreach ($eq->getCmd('info') as $cmd) {
+                $key = $cmd->getLogicalId();
+                if (in_array($key,self::WIDGET_INFOS,true)) $states[$eq->getId()][$key] = $cmd->execCmd();
+            }
+        }
+        return $states;
+    }
 
     public function toHtml($_version = 'dashboard') {
         $version = jeedom::versionAlias($_version);
@@ -17,7 +33,7 @@ class tonies_control extends eqLogic {
         if (!is_array($replace)) return $replace;
 
         $card = ['name'=>$this->getName(), 'ids'=>[], 'values'=>[]];
-        $infos = ['onlineState','received','percent','status','figure','figureTitle','figureImage','figureCover','chapterTitle','figureTracks','paused','ended','chapter','chapterDuration','chapterUntilMs','level','hardwarePercentage','timer','collected'];
+        $infos = self::WIDGET_INFOS;
         $actions = (string)self::cfg('allow','0') === '1' ? ['do_start','do_pause','do_previous','do_next','do_restart','do_level','do_sleep'] : [];
         foreach ($this->getCmd() as $cmd) {
             $key = $cmd->getLogicalId();

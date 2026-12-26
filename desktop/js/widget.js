@@ -1,6 +1,6 @@
 ;(() => {
   const cards = new WeakMap()
-  const registered = new Set()
+  const revisions = new WeakMap()
   const clean = value => value === null || value === undefined ? '' : String(value).trim()
   const yes = value => ['1', 'true', 'on', 'yes'].includes(clean(value).toLowerCase())
   const pad = value => String(value).padStart(2, '0')
@@ -264,35 +264,87 @@
     render()
   }
 
+  // Jeedom vide cmd.update lors des navigations AJAX. Écouter aussi le bus
+  // natif en capture, sans republier les valeurs initiales aux autres widgets.
   function update(id, options) {
+    const value = options?.value ?? options?.display_value
+    if (value === undefined) return
     document.querySelectorAll('.tc-card[data-tc]').forEach(root => {
       const card = cards.get(root)
       if (!card) return
-      const key = Object.keys(card.ids).find(k => card.ids[k] === id)
-      if (!key) return
-      card.values[key] = options && options.value !== undefined ? options.value : options && options.display_value !== undefined ? options.display_value : ''
+      const key = Object.keys(card.ids).find(k => String(card.ids[k]) === String(id))
+      if (!key || !(key in card.values)) return
+      revisions.set(root, (revisions.get(root) || 0) + 1)
+      if (card.values[key] === value) return
+      card.values[key] = value
       card.clearPending(key)
       card.render()
     })
   }
+  document.addEventListener('cmd::update', e => {
+    for (const item of Object.values(e.detail || {})) {
+      if (item?.cmd_id) update(item.cmd_id, item)
+    }
+  }, true)
 
   window.toniesControlInit = () => {
-    const initial = []
     document.querySelectorAll('.tc-card[data-tc]').forEach(root => {
-      if (cards.has(root)) return
-      let data
-      try { data = JSON.parse(decodeURIComponent(root.dataset.tc)) } catch (error) { return }
-      mount(root, data)
-      for (const [key, value] of Object.entries(data.values || {})) {
-        const id = data.ids ? data.ids[key] : null
-        if (!id || registered.has(id)) continue
-        jeedom.cmd.addUpdateFunction(id, options => update(id, options))
-        registered.add(id)
-        initial.push({ cmd_id: id, value, display_value: value })
+      if (!cards.has(root)) {
+        let data
+        try { data = JSON.parse(decodeURIComponent(root.dataset.tc)) } catch (error) { return }
+        mount(root, data)
+      }
+      const card = cards.get(root)
+      if (!card || !window.jeedom?.cmd?.addUpdateFunction) return
+      // addUpdateFunction déduplique les callbacks pour chaque identifiant.
+      for (const key of Object.keys(card.values)) {
+        const id = card.ids[key]
+        if (id) jeedom.cmd.addUpdateFunction(id, options => update(id, options))
       }
     })
-    if (initial.length) jeedom.cmd.refreshValue(initial)
   }
+
+  // Rattrapage groupé depuis le cache Jeedom uniquement. Un événement plus
+  // récent reste prioritaire sur toute réponse HTTP démarrée avant lui.
+  let pending = false
+  async function reconcile() {
+    if (pending || document.hidden) return
+    window.toniesControlInit()
+    const targets = Array.from(document.querySelectorAll('.tc-card[data-tc]'))
+      .filter(root => root.getClientRects().length && cards.has(root))
+      .map(root => ({ root, id: root.getAttribute('data-eqLogic_id'), revision: revisions.get(root) }))
+    if (!targets.length) return
+    pending = true
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), 6500)
+    try {
+      const body = new URLSearchParams({action: 'widgetStates', ids: [...new Set(targets.map(t => t.id))].join(',')})
+      const response = await fetch('plugins/tonies_control/core/ajax/tonies_control.ajax.php', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store', body,
+        headers: {'X-Requested-With': 'XMLHttpRequest'}, signal: controller.signal
+      })
+      if (!response.ok) return
+      const data = await response.json()
+      if (data.state !== 'ok') return
+      for (const {root, id, revision} of targets) {
+        const values = data.result?.[id]
+        if (!values || !root.isConnected || revisions.get(root) !== revision) continue
+        const card = cards.get(root)
+        let changed = false
+        for (const key of Object.keys(card.values)) {
+          if (Object.hasOwn(values, key) && values[key] !== card.values[key]) {
+            card.values[key] = values[key]
+            changed = true
+          }
+        }
+        if (changed) card.render()
+      }
+    } catch (_) { /* Conserver les états et leur date en cas de perte réseau. */ }
+    finally { clearTimeout(timeout); pending = false }
+  }
+  window.addEventListener('online', reconcile)
+  document.addEventListener('visibilitychange', reconcile)
+  setInterval(reconcile, 10000)
   window.toniesControlInit()
   setInterval(() => {
     document.querySelectorAll('.tc-card[data-tc]').forEach(root => {
