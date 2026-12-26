@@ -1,13 +1,14 @@
 {
   "id": "tonies_control",
   "name": "Tonies Control",
-  "description": "Toniebox 2 et Tonies Créatifs via le cloud Tonies. Intégration indépendante.",
+  "description": "États des Toniebox 2 en temps réel via MQTT, inventaire des Tonies Créatifs et pilotage facultatif. Intégration cloud indépendante.",
   "author": "MrJuju0319",
-  "require": "4.4",
+  "version": "0.2.0",
+  "require": "4.6",
   "category": "multimedia",
   "license": "AGPL",
   "hasDependency": false,
-  "hasOwnDeamon": false,
+  "hasOwnDeamon": true,
   "language": [
     "fr_FR"
   ],

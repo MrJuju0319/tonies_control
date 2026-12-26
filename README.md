@@ -1,19 +1,24 @@
-# Tonies Control — bêta Jeedom 4.4+ / PHP 8.2
+![Tonies Control](docs/images/banniere.png)
 
-Intégration indépendante de Tonies. Installer dans plugins/tonies_control. Dépendances Debian : python3-requests, python3-paho-mqtt (1.6 ou 2.x), coreutils. Activer, choisir Cloud Tonies, renseigner le compte sur une connexion sécurisée et sauvegarder. Première découverte au prochain cron5. Les équipements sont masqués par défaut : choisir une pièce et cocher Visible. Le nom généré est stable et modifiable. Désactiver les anciens équipements après changement de compte, ils ne sont pas supprimés.
+# Tonies Control — 0.2.0 bêta
 
-Local natif et TeddyCloud sont réservés et refusés sans bascule cloud. Le cloud nécessite Internet et une API non officielle. Inventaire REST et instantanés MQTT toutes les cinq minutes, pas de flux permanent. Les valeurs sont les dernières connues, pas une preuve de lecture en cours. Dernière collecte date la consultation, pas la mesure ; surveiller aussi Réception MQTT. Éviter les scénarios sur une pose de figurine déduite d’un instantané. Aucune écoute audio collectée. Les identifiants sont chiffrés par Jeedom.
+**Suivez les Toniebox 2 du foyer depuis Jeedom 4.6.** Les messages publiés par le cloud sont transmis au fil de leur réception. Aucune garantie de délai ou de détection physique. Les Tonies Créatifs restent en lecture seule. Pas de modification des box.
 
-Pilotage facultatif expérimental : cocher puis attendre la collecte suivante. Actions via scénarios ou commandes visibles : reprise, pause, volume (niveau 0–13), minuterie 1–120 min, annulation et veille. Un envoi MQTT ne garantit pas l’exécution. Aucun réveil distant. Décochez pour bloquer immédiatement les actions suivantes. Les Tonies Créatifs sont en lecture seule. Pas de publication Market à ce stade.
+[Guide illustré en français](docs/fr_FR/index.md) · [English guide](docs/en_US/index.md) · [Historique](CHANGELOG.md) · [Licence](LICENSE)
 
-## Titres des figurines (annuaire GitHub)
+![Exemple fictif du widget](docs/images/widget.png)
 
-Lors d’une collecte, le plugin télécharge une fois par 24 h `data/figures.json` depuis le dépôt public `MrJuju0319/tonies_control` (branche `beta`), puis le garde en cache local dans le dossier temporaire du plugin. La commande **Titre de la figurine** associe l’UID MQTT (octets inversés) à son entrée canonique, par exemple `7EB33B27500304E0` → `E0040350273BB37E`. Si la figurine est absente de l’annuaire, la commande affiche `Inconnue` ; un échec réseau ou un JSON invalide conserve la dernière version valide. Aucun identifiant ni jeton GitHub n’est nécessaire.
+## Démarrage rapide
 
-Format : objet JSON de clés UID `E0040350…` (16 caractères hexadécimaux) vers titres (120 caractères maximum (les titres plus longs sont tronqués), sans balises HTML ni caractères de contrôle). Les titres initiaux proviennent du catalogue libre de 1 043 tags Tonies de `L480/tonies` / `nortakales/flipper-zero-tonies` (majoritairement allemand et anglais, français partiel). Compléter l’annuaire via une modification de `data/figures.json` sur GitHub ; le plugin la prendra au plus tard lors de la prochaine actualisation quotidienne.
+1. Sauvegarder Jeedom. Vérifier PHP CLI 8.2, POSIX, Python 3, requests, Paho MQTT et pidfd sous Linux. Voir les commandes dans le guide.
+2. Installer le ZIP `tonies_control` et activer le plugin. Sélectionner Cloud Tonies, renseigner le compte sur une connexion sécurisée et sauvegarder.
+3. Synchroniser puis contrôler la gestion automatique du démon et la phase « Abonnement MQTT confirmé ». Affecter une pièce aux équipements puis les rendre visibles.
+4. Commencer en lecture seule. N’activer le pilotage expérimental qu’après validation des remontées de chaque enceinte.
 
-## Widget carte Toniebox
+## Architecture et tests
 
-Sur le dashboard, chaque Toniebox est rendue par une carte inspirée de l’application Tonies (thème sombre Jeedom) : figurine et couverture officielles, connexion, batterie, histoire et titre de piste, position (ex. `1/5`), temps restant, commandes lecture/pause, chapitre précédent/suivant, redémarrage du chapitre, veille, volume segmenté 0–13 avec coupure du son. Les états se mettent à jour par les événements Jeedom ; aucune commande n’est envoyée sans action de l’utilisateur. Les Tonies Créatifs gardent le widget standard. En lecture seule, les contrôles sont masqués ; hors ligne ou données indisponibles, ils sont désactivés. Largeur par défaut 360 px, pleine largeur sous 480 px.
+`resources/daemon.py` gère le processus ; `resources/realtime.py` écoute le flux MQTT et passe les événements à `core/php/realtime.php` par entrée standard. Le cron5 assure inventaire, métadonnées et secours. Les titres utilisent un [annuaire communautaire](data/README.md) et les pistes le catalogue toniebox-reverse-engineering/tonies-json. La couverture française est partielle. L’API distante est non officielle et susceptible de changer. Ni TeddyCloud ni fonctionnement hors Internet.
 
-Les visuels et le nombre de pistes sont récupérés à la synchronisation depuis le compte Tonies (GraphQL) et le catalogue communautaire (cache 24 h) ; si une figurine inconnue est posée, les anciens visuels sont effacés. La page équipement reprend la présentation standard Jeedom (barre Gestion avec Configuration et Synchroniser, liste « Mes Tonies », recherche, mode tableau/cartes, pièce, nom, type et visibilité).
+Depuis la racine : `python3 -m unittest discover tests` (tests isolés avec PHP CLI, sans commandes matérielles). Les illustrations sont des démonstrations, pas des preuves de latence. Pour un signalement, indiquer la phase, les versions et le comportement observé sans données personnelles ni secrets.
+
+Intégration indépendante. Le dépôt de développement est sur la branche beta. Ne pas confondre cette archive candidate avec une version stable publiée sur le Market.

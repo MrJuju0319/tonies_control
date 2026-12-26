@@ -1,6 +1,11 @@
 <?php
 require_once __DIR__.'/../../../../core/php/core.inc.php';
+require_once __DIR__.'/toniesDaemon.trait.php';
+require_once __DIR__.'/toniesState.trait.php';
+
 class tonies_control extends eqLogic {
+    use toniesDaemon, toniesState;
+
     public function toHtml($_version = 'dashboard') {
         $version = jeedom::versionAlias($_version);
         if ($this->getConfiguration('kind') !== 'box' || !in_array($version, ['dashboard', 'mobile'], true)) {
@@ -203,7 +208,8 @@ class tonies_control extends eqLogic {
         return $titles[$reversed]??null;
     }
     public static function cron5() {
-        if (self::cfg('email')!=='' && self::cfg('password')!=='') self::sync();
+        if (self::enabled() && self::cfg('mode','cloud')==='cloud'
+            && self::cfg('email')!=='' && self::cfg('password')!=='') self::sync();
     }
     private static function validValue($key,$value): bool {
         if (is_bool($value) || is_int($value) || is_float($value)) return true;
@@ -211,145 +217,102 @@ class tonies_control extends eqLogic {
         if (in_array($key,['figureImage','figureCover'],true)) {
             return $value==='' || (strlen($value)<=500 && preg_match('#^https://[^\s"\'<>]+$#D',$value)===1);
         }
-        if ($key==='chapterTitle') {
-            return preg_match('/^[\p{L}\p{N} .,:;!?\'’"()\-—…]{0,160}$/uD',$value)===1;
-        }
         return preg_match('/^[a-zA-Z0-9 .:_—-]{1,80}$/uD',$value)===1;
     }
     public static function sync() {return self::request(null,null,null);}
     public static function request($eq,$action,$value) {
-        $mode=self::cfg('mode','cloud');
-        if ($mode!=='cloud') throw new Exception('Transport indisponible : aucun repli cloud.');
-        $allow=(string)self::cfg('allow','0')==='1';
-        if ($action!==null && (!$allow || !isset(self::ACTIONS[$action]) || !($eq instanceof self) || !$eq->getIsEnable() || $eq->getConfiguration('kind')!=='box')) throw new Exception('Pilotage désactivé');
-        $lock=fopen(jeedom::getTmpFolder(__CLASS__).'/sync.lock','c');
-        if (!$lock) throw new Exception('Synchronisation en cours');
-        if ($action!==null) {
-            $deadline=microtime(true)+12;
-            while (!flock($lock,LOCK_EX|LOCK_NB)) {
-                if (microtime(true)>=$deadline) throw new Exception('Synchronisation en cours, réessaie dans un instant');
-                usleep(150000);
-            }
-        } elseif (!flock($lock,LOCK_EX|LOCK_NB)) {
-            throw new Exception('Synchronisation en cours');
+        $lock = fopen(self::runtime('sync.lock'),'c');
+        if (!$lock) throw new Exception('Synchronisation indisponible');
+        $deadline = microtime(true)+12;
+        while (!flock($lock,LOCK_EX|LOCK_NB)) {
+            if ($action===null || microtime(true)>=$deadline) throw new Exception('Synchronisation en cours');
+            usleep(150000);
         }
-        $cfg=['mode'=>$mode,'email'=>self::cfg('email'),'password'=>self::cfg('password'),'allow'=>$allow,'target'=>$eq?$eq->getLogicalId():null,'action'=>$action,'value'=>$value,'cache_dir'=>jeedom::getTmpFolder(__CLASS__)];
+        $cfg = self::cloudConfig();
+        if (!self::enabled() || $cfg['mode']!=='cloud') throw new Exception('Transport indisponible : aucun repli cloud.');
         if (!$cfg['email'] || $cfg['password']==='') throw new Exception('Renseigne ton compte Tonies.');
-        $p=proc_open(['/usr/bin/timeout','-k','3','45','/usr/bin/python3',__DIR__.'/../../resources/cloud.py'],[0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','a']],$pipes);
-        if (!is_resource($p)) throw new Exception('Python indisponible');
-        fwrite($pipes[0],json_encode($cfg));fclose($pipes[0]);
-        $out=json_decode(stream_get_contents($pipes[1]),true);fclose($pipes[1]);
-        if (proc_close($p)!==0 || !is_array($out)) {
+        $allow = (string)config::byKey('allow',__CLASS__,'0',true)==='1';
+        if ($action!==null && (!$allow || !isset(self::ACTIONS[$action]) || !($eq instanceof self)
+            || !$eq->getIsEnable() || $eq->getConfiguration('kind')!=='box'
+            || !self::validId($eq->getLogicalId()))) throw new Exception('Pilotage désactivé');
+        $started = hrtime(true);
+        $skip = $action===null ? self::liveBoxes() : [];
+        $request = $cfg + ['allow'=>$allow,'target'=>$eq?$eq->getLogicalId():null,'action'=>$action,
+            'value'=>$value,'skip_mqtt'=>$skip];
+        $proc = proc_open(['/usr/bin/timeout','-k','3','45','/usr/bin/python3','-B',__DIR__.'/../../resources/cloud.py'],
+            [0=>['pipe','r'],1=>['pipe','w'],2=>['file','/dev/null','a']],$pipes);
+        if (!is_resource($proc)) throw new Exception('Python indisponible');
+        fwrite($pipes[0],json_encode($request,JSON_THROW_ON_ERROR));
+        fclose($pipes[0]);
+        $out=json_decode(stream_get_contents($pipes[1]),true);
+        fclose($pipes[1]);
+        $ok = proc_close($proc)===0 && is_array($out) && ($action!==null || is_array($out['items'] ?? null));
+        if ($ok && $action===null) self::refreshTitles();
+
+        // Aucun verrou partagé avec le flux pendant les appels REST, MQTT ou GitHub.
+        $apply = self::lockFile('apply.lock');
+        if (!self::enabled() || self::cloudConfig()!==$cfg) throw new Exception('Configuration modifiée');
+        $live = self::liveBoxes();
+        if (!$ok) {
             if ($action===null) {
-                foreach (eqLogic::byType(__CLASS__) as $dev) {
-                    if ($dev->getConfiguration('kind')==='box' && is_object($dev->getCmd('info','received'))) $dev->checkAndUpdateCmd('received',0);
+                foreach (self::readState('inventory.json')['boxes'] ?? [] as $id) {
+                    if (!self::validId($id) || self::protectedBox($id,$started,$live)) continue;
+                    $dev=self::byLogicalId($id,__CLASS__);
+                    if ($dev instanceof self && $dev->getIsEnable() && $dev->getConfiguration('kind')==='box') {
+                        $dev->updateInfo('received',false);
+                    }
                 }
             }
             throw new Exception('Échec cloud : vérifier compte, accès Internet et dépendances Python.');
         }
         if ($action!==null) {
-            $sent=!empty($out['sent']);
-            if ($sent && isset($out['values']) && is_array($out['values'])) {
-                $previousFigureCmd=$eq->getCmd('info','figure');
-                $previousFigure=$previousFigureCmd?$previousFigureCmd->execCmd():null;
-                $allowed=['onlineState','percent','status','figure','figureTitle','figureImage','figureCover','chapterTitle','figureTracks','paused','ended','chapter','chapterUntilMs','chapterDuration','downloading','blocked','level','hardwarePercentage','timer','lastLive'];
-                foreach ($out['values'] as $key=>$v) {
-                    if (!in_array($key,$allowed,true) || !self::validValue($key,$v)) continue;
-                    if (is_object($eq->getCmd('info',$key))) $eq->checkAndUpdateCmd($key,is_bool($v)?intval($v):$v);
+            $sent = !empty($out['sent']);
+            $id = $eq->getLogicalId();
+            if ($sent && is_array($out['values'] ?? null) && !self::protectedBox($id,$started,$live)) {
+                $dev = self::byLogicalId($id,__CLASS__);
+                if ($dev instanceof self && $dev->getIsEnable() && $dev->getConfiguration('kind')==='box') {
+                    $values = self::filterSnapshot($id,$started,$out['values']);
+                    if (isset($values['onlineState'],$values['percent'])) $values['received']=true;
+                    $inventory = self::readState('inventory.json');
+                    $library = in_array($id,$inventory['boxes'] ?? [],true) ? $inventory['library'] : [];
+                    $dev->applyBox($values,$library,self::loadTitles(),!empty($out['direct']),true,time());
                 }
-                if (isset($out['values']['onlineState']) && isset($out['values']['percent'])) $eq->checkAndUpdateCmd('received',1);
-                if (array_key_exists('figure',$out['values']) && ($titleCmd=$eq->getCmd('info','figureTitle'))) {
-                    $title=self::titleFor($out['values']['figure'],self::loadTitles());
-                    if ($title===null) $title=is_string($out['values']['figure'])&&$out['values']['figure']!=='—'?'Inconnue':'';
-                    $eq->checkAndUpdateCmd('figureTitle',$title);
-                }
-                $newFigure=array_key_exists('figure',$out['values'])?$out['values']['figure']:null;
-                if ($newFigure !== null && (string)$newFigure !== (string)$previousFigure) {
-                    if (is_object($eq->getCmd('info','figureImage'))) $eq->checkAndUpdateCmd('figureImage','');
-                    if (is_object($eq->getCmd('info','figureCover'))) $eq->checkAndUpdateCmd('figureCover','');
-                    if (is_object($eq->getCmd('info','figureTracks'))) $eq->checkAndUpdateCmd('figureTracks',0);
-                    if (is_object($eq->getCmd('info','chapterTitle'))) $eq->checkAndUpdateCmd('chapterTitle','');
-                    if ($eq->getConfiguration('chapterTracks')) { $eq->setConfiguration('chapterTracks',''); $eq->save(); }
-                } else {
-                    $tracks=$eq->getConfiguration('chapterTracks');
-                    if (is_array($tracks) && count($tracks)>0) {
-                        $chapterCmd=$eq->getCmd('info','chapter');
-                        $chapterRaw=$chapterCmd?$chapterCmd->execCmd():null;
-                        $chapter=is_numeric($chapterRaw)?(int)$chapterRaw:null;
-                        $eq->checkAndUpdateCmd('chapterTitle',($chapter!==null && $chapter>=0 && $chapter<count($tracks))?(string)$tracks[$chapter]:'');
-                    }
-                }
-                $eq->checkAndUpdateCmd('collected',date('Y-m-d H:i:s'));
             }
             return $sent;
         }
-        if (self::cfg('email')!==$cfg['email'] || self::cfg('mode','cloud')!==$mode) throw new Exception('Configuration modifiée');
-        self::refreshTitles();
-        $titles=self::loadTitles();
-        $count=0;
-        $library=(isset($out['library']) && is_array($out['library'])) ? $out['library'] : [];
-        $libraryAvailable=!empty($library);
+        $library = self::saveInventory($out['account'] ?? null,$out['items'],$out['library'] ?? []);
+        $titles = self::loadTitles();
+        $count = 0;
+        $allow = (string)config::byKey('allow',__CLASS__,'0',true)==='1';
         foreach ($out['items'] as $item) {
-            $id=$item['id'];$kind=$item['type'];
-            if (!preg_match('/^[a-f0-9]{64}$/D',$id) || !in_array($kind,['box','creative'],true)) continue;
-            $dev=self::byLogicalId($id,__CLASS__);
+            $id = $item['id'] ?? null;
+            $kind = $item['type'] ?? null;
+            if (!self::validId($id) || !in_array($kind,['box','creative'],true) || !is_array($item['values'] ?? null)) continue;
+            $dev = self::byLogicalId($id,__CLASS__);
             if (!is_object($dev)) {
                 $dev=new self();$dev->setEqType_name(__CLASS__);$dev->setLogicalId($id);
                 $dev->setName(($kind==='box'?'Toniebox 2 ':'Tonie Créatif ').substr($id,0,6));
                 $dev->setConfiguration('kind',$kind);$dev->setIsEnable(1);$dev->setIsVisible(0);$dev->save();
             }
-            if (!$dev->getIsEnable()) continue;
+            if (!$dev->getIsEnable() || $dev->getConfiguration('kind')!==$kind) continue;
             $dev->ensureCommands($allow);
-            $previousFigureCmd=$dev->getCmd('info','figure');
-            $previousFigure=$previousFigureCmd?$previousFigureCmd->execCmd():null;
-            foreach ($item['values'] as $key=>$v) {
-                if (!self::validValue($key,$v) || !is_object($dev->getCmd('info',$key))) continue;
-                $dev->checkAndUpdateCmd($key,is_bool($v)?intval($v):$v);
+            $values = $item['values'];
+            foreach ($kind==='box' ? self::SETTINGS : array_keys(self::FIG) as $key) {
+                if (isset($values[$key]) && self::validValue($key,$values[$key])) $dev->updateInfo($key,$values[$key]);
             }
             if ($kind==='box') {
-                $newFigure=array_key_exists('figure',$item['values']);
-                if ($newFigure) {
-                    $figure=$item['values']['figure'];
-                    $title=is_string($figure)?self::titleFor($figure,$titles):null;
-                    if ($title===null) $title=is_string($figure)&&$figure!=='—'?'Inconnue':'';
-                    $dev->checkAndUpdateCmd('figureTitle',$title);
-                } else {
-                    // Enceinte hors ligne : pas de nouvelle figurine dans le flux, mais le titre peut avoir été mis à jour.
-                    $figureCmd=$dev->getCmd('info','figure');
-                    $figure=$figureCmd?$figureCmd->execCmd():null;
-                    $title=is_string($figure)&&$figure!=='—'?self::titleFor($figure,$titles):null;
-                    if ($title!==null) $dev->checkAndUpdateCmd('figureTitle',$title);
+                $protected = self::protectedBox($id,$started,$live);
+                if ($protected) {
+                    $dev->artwork($library,$titles,false);
+                } elseif (!in_array($id,$skip,true)) {
+                    $dev->applyBox(self::filterSnapshot($id,$started,$values),$library,$titles,!empty($item['direct']),true,time());
                 }
-                $art=(is_string($figure) && isset($library[$figure]) && is_array($library[$figure])) ? $library[$figure] : null;
-                $figureChanged=$newFigure && (string)$figure !== (string)$previousFigure;
-                $clearTracks=static function($dev){ if ($dev->getConfiguration('chapterTracks')) { $dev->setConfiguration('chapterTracks',''); $dev->save(); } };
-                if ($art) {
-                    $dev->checkAndUpdateCmd('figureImage',isset($art['image'])&&is_string($art['image'])?$art['image']:'');
-                    $dev->checkAndUpdateCmd('figureCover',isset($art['cover'])&&is_string($art['cover'])?$art['cover']:'');
-                    if (array_key_exists('tracks',$art) && is_array($art['tracks'])) {
-                        $tracks=array_values($art['tracks']);
-                        $dev->checkAndUpdateCmd('figureTracks',count($tracks));
-                        $chapterCmd=$dev->getCmd('info','chapter');
-                        $chapterRaw=$chapterCmd?$chapterCmd->execCmd():null;
-                        $chapter=is_numeric($chapterRaw)?(int)$chapterRaw:null;
-                        $dev->checkAndUpdateCmd('chapterTitle',($chapter!==null && $chapter>=0 && $chapter<count($tracks))?(string)$tracks[$chapter]:'');
-                        if ($dev->getConfiguration('chapterTracks') !== $tracks) { $dev->setConfiguration('chapterTracks',$tracks); $dev->save(); }
-                    } elseif ($figureChanged) {
-                        $dev->checkAndUpdateCmd('figureTracks',0);
-                        $dev->checkAndUpdateCmd('chapterTitle','');
-                        $clearTracks($dev);
-                    }
-                } elseif ($newFigure && ($figure==='—' || $figureChanged || $libraryAvailable)) {
-                    $dev->checkAndUpdateCmd('figureImage','');
-                    $dev->checkAndUpdateCmd('figureCover','');
-                    $dev->checkAndUpdateCmd('figureTracks',0);
-                    $dev->checkAndUpdateCmd('chapterTitle','');
-                    $clearTracks($dev);
-                }
+            } else {
+                $dev->updateInfo('collected',date('Y-m-d H:i:s'));
             }
-            $dev->checkAndUpdateCmd('collected',date('Y-m-d H:i:s'));$count++;
+            ++$count;
         }
-        if ($out['partial']) log::add(__CLASS__,'warning','Collecte incomplète : certaines valeurs restent anciennes.');
+        if (!empty($out['partial'])) log::add(__CLASS__,'warning','Collecte incomplète : certaines valeurs restent anciennes.');
         return $count;
     }
     // Une liste Jeedom unique : chaque action suit son état, même si le pilotage est activé plus tard.
